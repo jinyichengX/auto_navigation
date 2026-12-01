@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GBPlanner · 图搜索探索可视化</title>
+<style>
+  :root{
+    --bg:#05090e;
+    --panel:#080e15;
+    --panel-2:#0a121a;
+    --line:#131f2a;
+    --line-2:#1b2b39;
+    --text:#dce8f3;
+    --muted:#7b8fa2;
+    --dim:#4a5b6b;
+    --cyan:#3ce0ff;
+    --cyan-soft:rgba(60,224,255,.14);
+    --amber:#ffb454;
+    --amber-soft:rgba(255,180,84,.14);
+    --green:#4fd08a;
+    --red:#ff6472;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);color:var(--text);font-family:var(--sans);
+    font-size:13px;line-height:1.5;overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;background:transparent}
+  input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line-2);border-radius:2px}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:11px;height:11px;margin-top:-4.5px;
+    border-radius:50%;background:var(--cyan);box-shadow:0 0 0 3px rgba(60,224,255,.12);
+  }
+  input[type=range]::-moz-range-track{height:2px;background:var(--line-2)}
+  input[type=range]::-moz-range-thumb{width:11px;height:11px;border:none;border-radius:50%;background:var(--cyan)}
+
+  .app{display:grid;grid-template-rows:58px minmax(0,1fr);height:100vh}
+  .topbar{
+    display:grid;grid-template-columns:264px minmax(0,1fr) auto;align-items:center;
+    border-bottom:1px solid var(--line);background:rgba(8,14,21,.92);
+    backdrop-filter:blur(14px);z-index:20;
+  }
+  .brand{display:flex;align-items:baseline;gap:10px;padding:0 20px;border-right:1px solid var(--line);height:100%}
+  .brand h1{font-family:var(--mono);font-size:15px;font-weight:600;letter-spacing:.02em}
+  .brand h1 em{font-style:normal;color:var(--cyan)}
+  .brand span{font-size:10px;color:var(--dim);letter-spacing:.08em;white-space:nowrap}
+  .mantra{padding:0 24px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mantra b{color:var(--text);font-weight:500}
+  .mantra i{font-style:normal;color:var(--cyan)}
+  .status{display:flex;align-items:center;gap:14px;padding:0 20px;border-left:1px solid var(--line);height:100%}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);white-space:nowrap}
+  .pill .dot{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+  .pill.running .dot{background:var(--cyan);box-shadow:0 0 8px var(--cyan);animation:pulse 1.6s infinite}
+  .pill.done .dot{background:var(--green)}
+  .pill.global .dot{background:var(--amber)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .clock{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:64px;text-align:right}
+
+  .workspace{display:grid;grid-template-columns:264px minmax(0,1fr) 336px;min-height:0}
+  aside{background:var(--panel);min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+  aside::-webkit-scrollbar{width:6px}
+  aside::-webkit-scrollbar-thumb{background:var(--line-2)}
+  .left{border-right:1px solid var(--line)}
+  .right{border-left:1px solid var(--line)}
+  .sec{padding:18px 20px 20px;border-bottom:1px solid var(--line)}
+  .sec:last-child{border-bottom:none}
+  .sec-title{font-size:10px;letter-spacing:.14em;color:var(--dim);margin-bottom:12px;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+  .sec-title span{font-family:var(--mono);letter-spacing:0;color:var(--dim)}
+
+  .scene-btn{display:grid;grid-template-columns:24px 1fr;gap:10px;width:100%;text-align:left;padding:9px 0;border-bottom:1px solid rgba(19,31,42,.55);transition:.18s}
+  .scene-btn:last-child{border-bottom:none}
+  .scene-btn .idx{font-family:var(--mono);font-size:10px;color:var(--dim);padding-top:2px}
+  .scene-btn .name{display:block;font-size:12px;color:var(--muted);transition:.18s}
+  .scene-btn .desc{display:block;font-size:10.5px;color:var(--dim);margin-top:2px;line-height:1.45}
+  .scene-btn:hover .name{color:var(--text)}
+  .scene-btn.active .name{color:var(--cyan)}
+  .scene-btn.active .idx{color:var(--cyan)}
+  .scene-btn.active{box-shadow:inset 2px 0 0 var(--cyan);padding-left:10px;margin-left:-10px}
+
+  .controls{display:flex;gap:8px;margin-bottom:14px}
+  .btn{flex:1;height:32px;border:1px solid var(--line-2);font-size:11.5px;color:var(--muted);transition:.18s;border-radius:3px}
+  .btn:hover{color:var(--text);border-color:#2b4256;background:rgba(60,224,255,.04)}
+  .btn.primary{background:var(--cyan);border-color:var(--cyan);color:#04141a;font-weight:600}
+  .btn.primary:hover{background:#6ae8ff}
+  .speed{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .speed button{height:26px;font-family:var(--mono);font-size:10.5px;color:var(--dim);border:1px solid transparent;border-radius:3px}
+  .speed button:hover{color:var(--muted)}
+  .speed button.active{color:var(--cyan);border-color:rgba(60,224,255,.35);background:var(--cyan-soft)}
+
+  .slider-row{margin-bottom:14px}
+  .slider-row:last-child{margin-bottom:0}
+  .slider-head{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:7px}
+  .slider-head b{font-family:var(--mono);font-weight:500;color:var(--text);font-size:11px}
+  .toggle{display:flex;align-items:center;justify-content:space-between;padding:7px 0;font-size:11.5px;color:var(--muted);cursor:pointer}
+  .toggle:hover{color:var(--text)}
+  .switch{width:28px;height:15px;border-radius:9px;background:#16232f;position:relative;transition:.2s;flex:none}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#5d7183;transition:.2s}
+  .toggle.on .switch{background:rgba(60,224,255,.22)}
+  .toggle.on .switch::after{left:15px;background:var(--cyan);box-shadow:0 0 6px rgba(60,224,255,.6)}
+
+  .note{font-size:10.5px;line-height:1.7;color:var(--dim)}
+  .note b{color:var(--muted);font-weight:500}
+  .note .hl{color:var(--cyan)}
+
+  .stage{position:relative;min-width:0;min-height:0;background:#04080c;overflow:hidden}
+  .stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 45%,rgba(0,0,0,.55) 100%)}
+  canvas#view{display:block;width:100%;height:100%}
+  #minimap{
+    position:absolute;z-index:5;right:22px;bottom:108px;width:140px;height:93px;
+    border:1px solid var(--line-2);background:rgba(4,8,12,.88);border-radius:2px;
+  }
+  .mini-label{position:absolute;z-index:5;right:22px;bottom:204px;font-family:var(--mono);font-size:8.5px;color:var(--dim);letter-spacing:.08em}
+  .hud{position:absolute;z-index:5;pointer-events:none}
+  .hud-stats{top:18px;left:22px;display:flex;gap:22px}
+  .stat{min-width:52px}
+  .stat .k{font-size:9px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase;margin-bottom:2px}
+  .stat .v{font-family:var(--mono);font-size:19px;line-height:1.1;color:var(--text)}
+  .stat .v small{font-size:10px;color:var(--dim);margin-left:2px}
+  .stat .v.cyan{color:var(--cyan)}
+  .stat .v.amber{color:var(--amber)}
+
+  .callout{
+    position:absolute;z-index:6;
+    top:80px;left:22px;max-width:470px;font-size:12px;color:var(--text);
+    display:flex;gap:10px;align-items:flex-start;padding:9px 16px 9px 12px;
+    background:linear-gradient(90deg,rgba(6,12,18,.94) 0%,rgba(6,12,18,.55) 70%,rgba(6,12,18,0) 100%);
+    border-left:2px solid var(--cyan);transition:.2s;
+  }
+  .callout.global{border-left-color:var(--amber)}
+  .callout .bar{display:none}
+  .callout b{color:var(--text);font-weight:600;font-size:12px}
+  .callout span{display:block;margin-top:2px;color:var(--muted);font-size:10.5px}
+
+  .legend{position:absolute;z-index:5;bottom:54px;left:22px;display:flex;gap:16px;flex-wrap:wrap;font-size:10px;color:var(--dim)}
+  .legend i{display:inline-block;width:8px;height:8px;margin-right:5px;vertical-align:-1px;border-radius:1px}
+  .legend .l-free{background:#1d4652;border:1px solid #2f6b7c}
+  .legend .l-unknown{background:#03070a;border:1px solid #14212c}
+  .legend .l-wall{background:#71899a}
+  .legend .l-ghost{background:transparent;border:1px dashed #71899a;opacity:.65}
+  .legend .l-node{background:var(--cyan);border-radius:50%}
+  .legend .l-path{background:var(--amber);height:2px;vertical-align:2px}
+
+  .phasebar{
+    position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;
+    display:flex;align-items:stretch;gap:0;border:1px solid var(--line-2);
+    background:rgba(7,13,19,.88);backdrop-filter:blur(12px);border-radius:4px;overflow:hidden;
+  }
+  .phase{display:flex;align-items:center;gap:8px;padding:8px 15px;border-right:1px solid var(--line);transition:.2s;position:relative;white-space:nowrap}
+  .phase:last-child{border-right:none}
+  .phase .no{font-family:var(--mono);font-size:9px;color:var(--dim)}
+  .phase .nm{font-size:11px;color:var(--muted)}
+  .phase.active{background:rgba(60,224,255,.07)}
+  .phase.active .no,.phase.active .nm{color:var(--cyan)}
+  .phase.done .no{color:#2c5b6b}
+  .phase.done .nm{color:#5c7d8c}
+  .phase.active::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+
+  .hint{position:absolute;z-index:5;bottom:58px;right:22px;font-family:var(--mono);font-size:9.5px;color:#38495a;text-align:right;line-height:1.7}
+  .hint b{color:#51677b;font-weight:400}
+
+  .phase-panel{padding:20px}
+  .phase-kicker{font-family:var(--mono);font-size:9.5px;color:var(--dim);letter-spacing:.14em;margin-bottom:8px}
+  .phase-title{font-size:19px;font-weight:600;letter-spacing:.01em;margin-bottom:6px}
+  .phase-title .no{font-family:var(--mono);font-size:11px;color:var(--cyan);font-weight:400;margin-right:8px;vertical-align:2px}
+  .phase-desc{font-size:11.5px;line-height:1.75;color:var(--muted)}
+
+  .decision{padding:0 20px 20px;border-bottom:1px solid var(--line)}
+  .dec-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .tag{font-size:9.5px;letter-spacing:.08em;padding:2px 6px;border-radius:2px;font-family:var(--mono)}
+  .tag.local{color:var(--cyan);background:var(--cyan-soft)}
+  .tag.global{color:var(--amber);background:var(--amber-soft)}
+  .tag.last{color:var(--muted);background:rgba(123,143,162,.10)}
+  .tag.done{color:var(--muted);background:rgba(123,143,162,.1)}
+  .dec-id{font-family:var(--mono);font-size:25px;line-height:1;color:var(--text)}
+  .dec-id small{font-size:10px;color:var(--dim);margin-left:5px}
+  .dec-metrics{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px}
+  .dec-metrics .k{font-size:9px;color:var(--dim);margin-bottom:3px}
+  .dec-metrics .v{font-family:var(--mono);font-size:13px;color:var(--text)}
+  .formula{margin-top:14px;padding-top:12px;border-top:1px solid rgba(19,31,42,.7);font-family:var(--mono);font-size:10px;color:var(--dim);display:flex;justify-content:space-between}
+  .formula b{color:var(--muted);font-weight:400}
+
+  .log{padding:16px 20px 24px}
+  .log-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .log-head .sec-title{margin:0}
+  .clear{font-size:9.5px;color:var(--dim);font-family:var(--mono)}
+  .clear:hover{color:var(--muted)}
+  .log-list{display:flex;flex-direction:column}
+  .log-row{display:grid;grid-template-columns:52px 38px 1fr;gap:8px;padding:6px 0;border-bottom:1px solid rgba(19,31,42,.45);font-size:10.5px;line-height:1.45}
+  .log-row:first-child{animation:rowin .25s ease}
+  @keyframes rowin{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+  .log-row .t{font-family:var(--mono);font-size:9px;color:var(--dim);padding-top:1px}
+  .log-row .tg{font-size:8.5px;font-family:var(--mono);padding-top:2px}
+  .log-row .tg.local{color:var(--cyan)}
+  .log-row .tg.global{color:var(--amber)}
+  .log-row .tg.sample,.log-row .tg.connect,.log-row .tg.gain,.log-row .tg.exec{color:#5c7d8c}
+  .log-row .tg.done{color:var(--green)}
+  .log-row .msg{color:var(--muted)}
+  .log-row .msg b{color:var(--text);font-weight:500}
+
+  .tooltip{
+    position:absolute;z-index:30;pointer-events:none;background:rgba(7,13,19,.96);
+    border:1px solid var(--line-2);padding:9px 11px;border-radius:3px;min-width:132px;
+    box-shadow:0 10px 30px rgba(0,0,0,.5);opacity:0;transition:opacity .12s;
+  }
+  .tooltip.show{opacity:1}
+  .tooltip .tt-top{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}
+  .tooltip .tt-id{font-family:var(--mono);font-size:11px;color:var(--text)}
+  .tooltip .tt-tag{font-family:var(--mono);font-size:8.5px;color:var(--cyan)}
+  .tooltip .tt-tag.global{color:var(--amber)}
+  .tooltip .tt-row{display:flex;justify-content:space-between;font-size:9.5px;color:var(--dim);padding:1.5px 0}
+  .tooltip .tt-row b{font-family:var(--mono);color:var(--muted);font-weight:400}
+
+  .pin-hint{font-size:9.5px;color:var(--dim);margin-top:10px;line-height:1.6}
+  .pin-hint b{color:var(--muted);font-weight:400}
+
+  @media (max-width:1240px){
+    .workspace{grid-template-columns:224px minmax(0,1fr) 300px}
+    .brand,.left{--x:0}
+    .mantra{font-size:11px}
+    .phase{padding:8px 10px}
+  }
+  @media (max-width:1020px){
+    .workspace{grid-template-columns:200px minmax(0,1fr) 270px}
+    .mantra{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <h1>GB<em>Planner</em></h1>
+      <span>图搜索探索可视化</span>
+    </div>
+    <div class="mantra">先长图，再选点。<b>局部有收益就地选，<i>没收益退回全局图</i></b>。</div>
+    <div class="status">
+      <span class="pill" id="statusPill"><span class="dot"></span><span id="statusText">待运行</span></span>
+      <span class="clock" id="clock">t + 0.0s</span>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="left">
+      <section class="sec">
+        <div class="sec-title">场景 <span id="sceneCount">01 / 04</span></div>
+        <div id="sceneList"></div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-title">播放</div>
+        <div class="controls">
+          <button class="btn primary" id="playBtn">播放</button>
+          <button class="btn" id="stepBtn">单步</button>
+          <button class="btn" id="resetBtn">重置</button>
+        </div>
+        <div class="speed" id="speedGroup">
+          <button data-speed="0.5">0.5×</button>
+          <button data-speed="1" class="active">1×</button>
+          <button data-speed="2">2×</button>
+          <button data-speed="4">4×</button>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-title">参数</div>
+        <div class="slider-row">
+          <div class="slider-head"><span>局部窗口</span><b id="localVal">8.0 m</b></div>
+          <input type="range" id="localRange" min="5" max="14" step="0.5" value="8" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>增益半径</span><b id="gainVal">8.0 m</b></div>
+          <input type="range" id="gainRange" min="4" max="10" step="0.5" value="8" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>k 近邻</span><b id="kVal">5</b></div>
+          <input type="range" id="kRange" min="3" max="10" step="1" value="5" />
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-title">显示</div>
+        <div class="toggle on" data-toggle="edges"><span>图边</span><span class="switch"></span></div>
+        <div class="toggle on" data-toggle="heat"><span>增益热力</span><span class="switch"></span></div>
+        <div class="toggle on" data-toggle="rays"><span>视点射线</span><span class="switch"></span></div>
+        <div class="toggle on" data-toggle="outline"><span>场景轮廓（真值）</span><span class="switch"></span></div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-title">它在做什么</div>
+        <div class="note">
+          <b>不是每一轮重建一棵树</b>，而是维护一张可复用的全局图：节点在自由空间，边是无碰撞的近邻连接。<br><br>
+          每轮先看<b class="hl">局部窗口</b>：增益 / 代价最大的节点。局部没有正增益时，才退到<b class="hl">整张图</b>找下一个入口。<br><br>
+          本页为 2D 俯视示意；增益用“射线可见未知面积”近似 3D 体素增益，决策逻辑与 GBPlanner 一致。
+        </div>
+      </section>
+    </aside>
+
+    <section class="stage" id="stage">
+      <canvas id="view"></canvas>
+      <canvas id="minimap"></canvas>
+      <div class="mini-label">全图 · 视窗</div>
+
+      <div class="hud hud-stats">
+        <div class="stat"><div class="k">覆盖率</div><div class="v cyan" id="stCov">0<small>%</small></div></div>
+        <div class="stat"><div class="k">节点</div><div class="v" id="stNodes">0</div></div>
+        <div class="stat"><div class="k">边</div><div class="v" id="stEdges">0</div></div>
+        <div class="stat"><div class="k">路径</div><div class="v" id="stPath">0<small>m</small></div></div>
+        <div class="stat"><div class="k">轮次</div><div class="v" id="stCycles">0</div></div>
+        <div class="stat"><div class="k">局部 / 全局</div><div class="v" id="stLG">0/0</div></div>
+      </div>
+
+      <div class="callout" id="callout">
+        <span class="bar"></span>
+        <div><b id="callTitle">① 撒点</b><span id="callDesc">只在已知自由空间撒点，图会沿走廊自然生长</span></div>
+      </div>
+
+      <div class="legend">
+        <span><i class="l-unknown"></i>未知</span>
+        <span><i class="l-free"></i>自由</span>
+        <span><i class="l-wall"></i>障碍</span>
+        <span><i class="l-ghost"></i>轮廓（真值）</span>
+        <span><i class="l-node"></i>图节点</span>
+        <span><i class="l-path"></i>当前路径</span>
+      </div>
+
+      <div class="phasebar" id="phasebar"></div>
+      <div class="hint">空格 播放 / 暂停<br><b>→</b> 单步 &nbsp; <b>1–4</b> 场景</div>
+
+      <div class="tooltip" id="tooltip"></div>
+    </section>
+
+    <aside class="right">
+      <section class="phase-panel">
+        <div class="phase-kicker" id="phaseKicker">PHASE 01 / 05</div>
+        <div class="phase-title"><span class="no" id="phaseNo">01</span><span id="phaseName">采样</span></div>
+        <div class="phase-desc" id="phaseDesc">在已知自由空间撒点。节点不是一次性的树节点，而是会被后续每一轮复用的图节点。</div>
+      </section>
+
+      <section class="decision">
+        <div class="dec-head">
+          <div class="sec-title" style="margin:0">当前决策</div>
+          <span class="tag local" id="decTag">局部</span>
+        </div>
+        <div class="dec-id" id="decNode">—</div>
+        <div class="dec-metrics">
+          <div><div class="k">增益</div><div class="v" id="decGain">—</div></div>
+          <div><div class="k">路径代价</div><div class="v" id="decCost">—</div></div>
+          <div><div class="k">得分</div><div class="v" id="decScore">—</div></div>
+        </div>
+        <div class="formula"><span>score = 增益 / (代价 + 0.5)</span><b id="decMode">LOCAL</b></div>
+        <div class="pin-hint" id="pinHint">把鼠标放到节点上看明细；点击可固定到这块面板。</div>
+      </section>
+
+      <section class="log">
+        <div class="log-head">
+          <div class="sec-title">决策日志</div>
+          <button class="clear" id="clearLog">清空</button>
+        </div>
+        <div class="log-list" id="logList"></div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const WORLD_W = 60, WORLD_H = 40, CELL = 0.5;
+  const COLS = Math.round(WORLD_W / CELL), ROWS = Math.round(WORLD_H / CELL);
+  const FREE = 0, WALL = 1;
+
+  const C = {
+    unknown: "#03070a",
+    free: "#1d4652",
+    freeAlt: "#193d48",
+    wall: "#71899a",
+    grid: "rgba(60,224,255,.055)",
+    edge: "rgba(60,224,255,.20)",
+    edgeNew: "rgba(60,224,255,.65)",
+    node: "rgba(60,224,255,.60)",
+    nodeNew: "rgba(130,240,255,.98)",
+    path: "#ffb454",
+    robot: "#eaf7ff",
+    local: "rgba(60,224,255,.32)",
+    heat: "rgba(60,224,255,1)",
+  };
+
+  const PHASES = [
+    { key:"sample", no:"01", name:"采样", en:"SAMPLE", dur:0.55,
+      title:"在自由空间撒点",
+      desc:"沿可见自由方向撒点，节点落在已知自由空间。它不是下一轮就作废的树节点，而是会被反复复用的图节点。",
+      callTitle:"① 撒点", callDesc:"只在已知自由空间撒点，图会沿走廊自然生长" },
+    { key:"connect", no:"02", name:"连边", en:"CONNECT", dur:0.45,
+      title:"k 近邻 + 无碰撞直线",
+      desc:"每个新节点连向最近的 k 个节点，连线必须无碰撞。这张图会一直保留，成为后续每一轮的“路线底图”。",
+      callTitle:"② 连边", callDesc:"k 近邻 + 无碰撞直线，图边可被后续规划复用" },
+    { key:"gain", no:"03", name:"算增益", en:"GAIN", dur:0.65,
+      title:"从视点打射线",
+      desc:"从每个节点向四周投射射线，统计能看到多少未知面积。增益大的节点，飞过去能一次看到更多新空间。",
+      callTitle:"③ 算增益", callDesc:"从视点打射线，统计可见未知面积，越大越值得去" },
+    { key:"select", no:"04", name:"选择", en:"SELECT", dur:0.55,
+      title:"局部优先，失败退全局",
+      desc:"先在局部窗口内比较 增益/路径代价；如果窗口内所有节点都没有正增益，才退到整张图找下一个入口。",
+      callTitle:"④ 选择", callDesc:"局部窗口内最大化 增益 / 代价；局部没收益才退全局" },
+    { key:"execute", no:"05", name:"执行", en:"EXECUTE", dur:0,
+      title:"沿图走一段，再重规划",
+      desc:"在图上用 Dijkstra 求最短路，执行一小段（默认 3 m）后重新采样、重新选择。图越用越完整。",
+      callTitle:"⑤ 执行", callDesc:"Dijkstra 路径，走 3 m 后重新规划" },
+  ];
+
+  const SCENES = [
+    {
+      name:"分叉巷道", desc:"两个死胡同 + 一条主廊，看它如何选、如何回",
+      start:{x:6, y:11},
+      walls:[
+        [4,8,0.5,6],[43.5,8,0.5,6],
+        [4,14,10,0.5],[18,14,25.5,0.5],
+        [4,8,28,0.5],[36,8,8,0.5],
+        [14,14,0.5,12],[18,14,0.5,12],[14,25.5,4.5,0.5],
+        [32,2,0.5,6],[36,2,0.5,6],[32,2,4.5,0.5],
+        [26,10.5,1,1],[39,10.5,1,1],
+      ]
+    },
+    {
+      name:"死胡同", desc:"先飞进尽头，再退回身后的小分支",
+      start:{x:16, y:17},
+      walls:[
+        [0,0,60,0.5],[0,39.5,60,0.5],[0,0,0.5,40],[59.5,0,0.5,40],
+        [0.5,20,55,0.5],
+        [0.5,13.5,11.5,0.5],[13.5,13.5,38.5,0.5],
+        [11,8,0.5,5.5],[14,8,0.5,5.5],
+        [7.5,8,3.5,0.5],[14,8,3.5,0.5],
+        [7.5,4,0.5,4],[17,4,0.5,4],[7.5,3.5,10,0.5],
+        [52,13.5,0.5,6.5],
+      ]
+    },
+    {
+      name:"大厅与小房间", desc:"大空间吸走注意力；小房间藏在墙后，得靠图记住入口",
+      start:{x:11, y:12},
+      walls:[
+        [8,6,24,0.5],[8,25.5,24,0.5],[8,6,0.5,20],[31.5,6,0.5,20],
+        [8,19.5,3,0.5],[14,19.5,7,0.5],[26,19.5,6,0.5],
+        [20,19.5,0.5,6.5],
+        [14,9,1.5,1.5],[24,14,1.5,1.5],[26,8.5,1.5,1.5],
+      ]
+    },
+    {
+      name:"环路", desc:"图在环路里复用，避免把已走过的路当成新空间",
+      start:{x:12, y:20},
+      walls:[
+        [10,8,30,0.5],[10,31.5,30,0.5],[10,8,0.5,24],[39.5,8,0.5,24],
+        [16,12,18,5],[16,22,18,5],
+      ]
+    },
+  ];
+
+  const S = {
+    sceneId: 0,
+    grid: new Uint8Array(COLS * ROWS),
+    known: new Uint8Array(COLS * ROWS),
+    reach: new Uint8Array(COLS * ROWS),
+    passable: 0,
+    mapDirty: true,
+    robot: { x: 6, y: 10.6, yaw: 0 },
+    trail: [],
+    nodes: [],
+    adj: [],
+    edges: [],
+    keyMap: new Map(),
+    pending: [],
+    gains: new Map(),
+    robotNode: -1,
+    chosen: null,
+    selectionMode: null,
+    candidates: [],
+    path: [],
+    exec: null,
+    phase: 0,
+    phaseT: 0,
+    running: false,
+    speed: 1,
+    done: false,
+    simTime: 0,
+    stats: { cycles: 0, local: 0, global: 0, pathLen: 0 },
+    log: [],
+    hover: -1,
+    pinned: -1,
+    params: { local: 8, gain: 8, k: 5, samples: 26, exec: 3, speed: 2.0 },
+    toggles: { edges: true, heat: true, rays: true, outline: true },
+    revealAcc: 0,
+    lastLogPhase: -1,
+    viewRect: null,
+    failCount: 0,
+    noTarget: false,
+  };
+
+  const $ = (s) => document.querySelector(s);
+  const canvas = $("#view");
+  const ctx = canvas.getContext("2d");
+  const stage = $("#stage");
+  const tooltip = $("#tooltip");
+  let DPR = Math.min(2, window.devicePixelRatio || 1);
+  let VIEW = { w: 0, h: 0, scale: 1, ox: 0, oy: 0 };
+  const mapCanvas = document.createElement("canvas");
+  mapCanvas.width = COLS;
+  mapCanvas.height = ROWS;
+  const mapCtx = mapCanvas.getContext("2d");
+
+  const miniCanvas = document.querySelector("#minimap");
+  const miniCtx = miniCanvas.getContext("2d");
+  const MINI_W = 140, MINI_H = 93;
+  miniCanvas.width = MINI_W * 2;
+  miniCanvas.height = MINI_H * 2;
+  miniCtx.setTransform(2, 0, 0, 2, 0, 0);
+  const ghostMini = document.createElement("canvas");
+  ghostMini.width = COLS;
+  ghostMini.height = ROWS;
+
+  // ---------- utils ----------
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const cellIndex = (cx, cy) => cy * COLS + cx;
+  const inWorld = (x, y) => x >= 0 && y >= 0 && x < WORLD_W && y < WORLD_H;
+  const isWallCell = (cx, cy) =>
+    cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS ? true : S.grid[cellIndex(cx, cy)] === WALL;
+  const isWallWorld = (x, y) => isWallCell(Math.floor(x / CELL), Math.floor(y / CELL));
+  const isKnownFree = (x, y) => {
+    if (!inWorld(x, y)) return false;
+    const i = cellIndex(Math.floor(x / CELL), Math.floor(y / CELL));
+    return S.known[i] === 1 && S.grid[i] === FREE;
+  };
+  const worldToScreen = (x, y) => ({ x: VIEW.ox + x * VIEW.scale, y: VIEW.oy + y * VIEW.scale });
+  const screenToWorld = (sx, sy) => ({ x: (sx - VIEW.ox) / VIEW.scale, y: (sy - VIEW.oy) / VIEW.scale });
+
+  function lineFree(x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) return true;
+    const steps = Math.ceil(d / 0.14);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      if (isWallWorld(x1 + dx * t, y1 + dy * t)) return false;
+    }
+    return true;
+  }
+
+  function keyOf(x, y) {
+    return `${Math.round(x / 0.6)}:${Math.round(y / 0.6)}`;
+  }
+
+  // ---------- scene ----------
+  function buildScene(id) {
+    S.sceneId = id;
+    const sc = SCENES[id];
+    S.grid.fill(FREE);
+    for (const [x, y, w, h] of sc.walls) {
+      const x0 = Math.max(0, Math.floor(x / CELL));
+      const y0 = Math.max(0, Math.floor(y / CELL));
+      const x1 = Math.min(COLS - 1, Math.floor((x + w) / CELL));
+      const y1 = Math.min(ROWS - 1, Math.floor((y + h) / CELL));
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) S.grid[cellIndex(cx, cy)] = WALL;
+      }
+    }
+    // 只统计从起点可达的自由格，避免把场景外的空白也算进覆盖率
+    S.reach.fill(0);
+    S.passable = 0;
+    {
+      const stack = [cellIndex(Math.floor(sc.start.x / CELL), Math.floor(sc.start.y / CELL))];
+      while (stack.length) {
+        const i = stack.pop();
+        if (S.reach[i] || S.grid[i] !== FREE) continue;
+        S.reach[i] = 1;
+        S.passable++;
+        const cx = i % COLS, cy = (i / COLS) | 0;
+        if (cx > 0) stack.push(i - 1);
+        if (cx < COLS - 1) stack.push(i + 1);
+        if (cy > 0) stack.push(i - COLS);
+        if (cy < ROWS - 1) stack.push(i + COLS);
+      }
+    }
+    {
+      const gctx = ghostMini.getContext("2d");
+      const img = gctx.createImageData(COLS, ROWS);
+      for (let i = 0; i < S.grid.length; i++) {
+        if (S.grid[i] !== WALL) continue;
+        const o = i * 4;
+        img.data[o] = 113; img.data[o + 1] = 137; img.data[o + 2] = 154; img.data[o + 3] = 255;
+      }
+      gctx.putImageData(img, 0, 0);
+    }
+    S.known.fill(0);
+    S.nodes = [];
+    S.adj = [];
+    S.edges = [];
+    S.keyMap.clear();
+    S.pending = [];
+    S.gains.clear();
+    S.chosen = null;
+    S.selectionMode = null;
+    S.candidates = [];
+    S.path = [];
+    S.exec = null;
+    S.robot = { x: sc.start.x, y: sc.start.y, yaw: 0 };
+    S.trail = [{ x: S.robot.x, y: S.robot.y }];
+    S.phase = 0;
+    S.phaseT = 0;
+    S.running = false;
+    S.done = false;
+    S.simTime = 0;
+    S.stats = { cycles: 0, local: 0, global: 0, pathLen: 0 };
+    S.log = [];
+    S.hover = -1;
+    S.pinned = -1;
+    S.revealAcc = 0;
+    S.mapDirty = true;
+    S.viewRect = null;
+    S.failCount = 0;
+    S.noTarget = false;
+    revealAround(S.robot.x, S.robot.y, 3.4);
+    S.robotNode = addNode(S.robot.x, S.robot.y);
+    log("sample", `场景载入 · ${sc.name}`);
+    beginPhase(0);
+    updateSceneUI();
+    updateStats();
+    renderLog();
+    updateDecision();
+  }
+
+  function revealAround(x, y, range) {
+    let changed = false;
+    const rays = 120;
+    for (let a = 0; a < rays; a++) {
+      const ang = (a / rays) * Math.PI * 2;
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      for (let d = 0.12; d <= range; d += 0.12) {
+        const px = x + dx * d, py = y + dy * d;
+        if (!inWorld(px, py)) break;
+        const cx = Math.floor(px / CELL), cy = Math.floor(py / CELL);
+        const i = cellIndex(cx, cy);
+        if (S.known[i] === 0) { S.known[i] = 1; changed = true; }
+        if (S.grid[i] === WALL) break;
+      }
+    }
+    if (changed) { S.mapDirty = true; }
+  }
+
+  function coverage() {
+    let k = 0;
+    for (let i = 0; i < S.grid.length; i++) {
+      if (S.reach[i] === 1 && S.known[i] === 1) k++;
+    }
+    return S.passable ? (100 * k) / S.passable : 0;
+  }
+
+  // ---------- graph ----------
+  function addNode(x, y) {
+    if (!isKnownFree(x, y)) return -1;
+    const key = keyOf(x, y);
+    if (S.keyMap.has(key)) return S.keyMap.get(key);
+    for (const n of S.nodes) {
+      if (Math.hypot(n.x - x, n.y - y) < 0.55) return n.id;
+    }
+    const id = S.nodes.length;
+    S.nodes.push({ id, x, y, born: performance.now(), gain: 0, cost: Infinity, score: 0, local: false, chosen: false });
+    S.adj.push([]);
+    S.keyMap.set(key, id);
+    S.pending.push(id);
+    return id;
+  }
+
+  function connectPending() {
+    if (!S.pending.length) return 0;
+    let added = 0;
+    for (const id of S.pending) {
+      const n = S.nodes[id];
+      if (!n) continue;
+      const near = [];
+      for (const m of S.nodes) {
+        if (m.id === id) continue;
+        const d = Math.hypot(m.x - n.x, m.y - n.y);
+        if (d > 4.0 || d < 0.2) continue;
+        near.push([d, m.id]);
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      const k = Math.min(S.params.k, near.length);
+      for (let j = 0; j < k; j++) {
+        const [d, mid] = near[j];
+        if (!lineFree(n.x, n.y, S.nodes[mid].x, S.nodes[mid].y)) continue;
+        if (hasEdge(id, mid)) continue;
+        S.adj[id].push({ to: mid, cost: d });
+        S.adj[mid].push({ to: id, cost: d });
+        S.edges.push({ a: id, b: mid, born: performance.now() });
+        added++;
+      }
+    }
+    S.pending = [];
+    return added;
+  }
+
+  function hasEdge(a, b) {
+    for (const e of S.adj[a]) if (e.to === b) return true;
+    return false;
+  }
+
+  function dijkstra(start) {
+    const N = S.nodes.length;
+    const dist = new Float64Array(N).fill(Infinity);
+    const parent = new Int32Array(N).fill(-1);
+    if (start < 0 || start >= N) return { dist, parent };
+    const pq = [[0, start]];
+    dist[start] = 0;
+    while (pq.length) {
+      pq.sort((a, b) => a[0] - b[0]);
+      const [d, u] = pq.shift();
+      if (d > dist[u]) continue;
+      for (const e of S.adj[u]) {
+        const nd = d + e.cost;
+        if (nd < dist[e.to] - 1e-9) {
+          dist[e.to] = nd;
+          parent[e.to] = u;
+          pq.push([nd, e.to]);
+        }
+      }
+    }
+    return { dist, parent };
+  }
+
+  function computeGain(n) {
+    let g = 0;
+    const step = 0.3;
+    const rays = 44;
+    for (let a = 0; a < rays; a++) {
+      const ang = (a / rays) * Math.PI * 2;
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      for (let d = 0.25; d <= S.params.gain; d += step) {
+        const px = n.x + dx * d, py = n.y + dy * d;
+        if (!inWorld(px, py)) break;
+        const cx = Math.floor(px / CELL), cy = Math.floor(py / CELL);
+        const i = cellIndex(cx, cy);
+        if (S.grid[i] === WALL) break;
+        if (S.known[i] === 0) g += step;
+      }
+    }
+    return g;
+  }
+
+  // ---------- phases ----------
+  function doSample() {
+    const r = S.robot;
+    let added = 0;
+    const attempts = S.params.samples;
+    for (let i = 0; i < attempts; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 2.0 + Math.random() * 10.0;
+      const x = r.x + Math.cos(ang) * dist;
+      const y = r.y + Math.sin(ang) * dist;
+      if (!isKnownFree(x, y)) continue;
+      if (!lineFree(r.x, r.y, x, y)) continue;
+      const id = addNode(x, y);
+      if (id >= 0 && S.nodes[id].born > performance.now() - 30) added++;
+    }
+    if (addNode(r.x, r.y) >= 0) added++;
+    log("sample", `采样 +${added} 节点 · 图内 ${S.nodes.length} 个`);
+  }
+
+  function doConnect() {
+    const e = connectPending();
+    log("connect", `连边 +${e} 条 · 图边 ${S.edges.length} 条`);
+  }
+
+  function doGain() {
+    S.gains.clear();
+    let maxG = 0, maxId = -1;
+    for (const n of S.nodes) {
+      const g = computeGain(n);
+      S.gains.set(n.id, g);
+      n.gain = g;
+      if (g > maxG) { maxG = g; maxId = n.id; }
+    }
+    if (maxId >= 0) log("gain", `增益最高 <b>${maxG.toFixed(1)}</b> · 节点 #${maxId}`);
+  }
+
+  function doSelect() {
+    const rn = nearestNode(S.robot.x, S.robot.y);
+    S.robotNode = rn;
+    if (rn < 0) { finishDone("图上没有可用节点"); return; }
+    const { dist, parent } = dijkstra(rn);
+
+    const locals = [], globals = [];
+    for (const n of S.nodes) {
+      if (n.id === rn) continue;
+      const d = dist[n.id];
+      if (!isFinite(d) || d < 0.45) continue;
+      const g = S.gains.get(n.id) || 0;
+      if (g < 0.35) continue;
+      const score = g / (d + 0.5);
+      n.cost = d;
+      n.score = score;
+      n.gainAtSelect = g;
+      n.local = d <= S.params.local;
+      n.chosen = false;
+      globals.push(n);
+      if (n.local) locals.push(n);
+    }
+    locals.sort((a, b) => b.score - a.score);
+    globals.sort((a, b) => b.score - a.score);
+    S.candidates = [...locals.slice(0, 8), ...globals.slice(0, 8)];
+
+    let pick = null, mode = null;
+    if (locals.length) { pick = locals[0]; mode = "local"; }
+    else if (globals.length) { pick = globals[0]; mode = "global"; }
+
+    for (const n of S.nodes) n.chosen = false;
+    if (!pick) {
+      if (coverage() >= 99.3) { S.path = []; finishDone("已无未知区域"); return; }
+      S.failCount++;
+      S.path = [];
+      if (S.failCount >= 8) { finishDone("连续 8 轮无正增益节点"); return; }
+      S.noTarget = true;
+      log("sample", `本轮无正增益 · 继续采样（${S.failCount}/8）`);
+      return;
+    }
+    S.noTarget = false;
+    S.failCount = 0;
+    pick.chosen = true;
+    S.chosen = pick;
+    S.selectionMode = mode;
+    S.stats[mode]++;
+    S.path = reconstruct(parent, rn, pick.id);
+    updateDecision();
+    if (mode === "local") {
+      log("local", `局部 ${locals.length} 候选 → <b>#${pick.id}</b> · 增益 ${pick.gain.toFixed(1)} · 代价 ${pick.cost.toFixed(1)} m · 得分 ${pick.score.toFixed(2)}`);
+    } else {
+      log("global", `局部无正增益 → 全局 ${globals.length} 节点 → <b>#${pick.id}</b> · 代价 ${pick.cost.toFixed(1)} m`);
+    }
+  }
+
+  function reconstruct(parent, start, goal) {
+    const out = [];
+    let cur = goal;
+    let guard = 0;
+    while (cur >= 0 && cur !== start && guard++ < 4096) {
+      out.push({ x: S.nodes[cur].x, y: S.nodes[cur].y });
+      cur = parent[cur];
+    }
+    out.reverse();
+    return out;
+  }
+
+  function beginExecute() {
+    if (S.noTarget) {
+      S.noTarget = false;
+      S.exec = { pts: [{ x: S.robot.x, y: S.robot.y }], i: 0, t: 0, total: 0 };
+      return;
+    }
+    if (!S.chosen || !S.path.length) { finishDone("没有可执行路径"); return; }
+    const pts = [{ x: S.robot.x, y: S.robot.y }];
+    let total = 0;
+    let prev = pts[0];
+    for (const p of S.path) {
+      const seg = Math.hypot(p.x - prev.x, p.y - prev.y);
+      if (seg < 1e-6) continue;
+      const n = Math.max(1, Math.ceil(seg / 0.28));
+      for (let i = 1; i <= n; i++) {
+        if (total >= S.params.exec) break;
+        const q = { x: lerp(prev.x, p.x, i / n), y: lerp(prev.y, p.y, i / n) };
+        pts.push(q);
+        total += Math.hypot(q.x - prev.x, q.y - prev.y);
+        prev = q;
+        if (total >= S.params.exec) break;
+      }
+      prev = p;
+      if (total >= S.params.exec) break;
+    }
+    S.exec = { pts, i: 0, t: 0, total };
+    S.stats.pathLen += total;
+    log("exec", `执行 ${total.toFixed(1)} m · 目标 #${S.chosen.id}`);
+    updateStats();
+  }
+
+  function updateExecute(dt) {
+    if (!S.exec) return;
+    let move = S.params.speed * S.speed * dt;
+    const pts = S.exec.pts;
+    while (move > 1e-6 && S.exec.i < pts.length - 1) {
+      const a = pts[S.exec.i], b = pts[S.exec.i + 1];
+      const seg = Math.hypot(b.x - a.x, b.y - a.y);
+      const remain = seg - S.exec.t;
+      if (move < remain) {
+        S.exec.t += move;
+        move = 0;
+      } else {
+        move -= remain;
+        S.exec.i++;
+        S.exec.t = 0;
+      }
+    }
+    const a = pts[Math.min(S.exec.i, pts.length - 1)];
+    const b = pts[Math.min(S.exec.i + 1, pts.length - 1)];
+    const tt = b && a && Math.hypot(b.x - a.x, b.y - a.y) > 1e-6 ? S.exec.t / Math.hypot(b.x - a.x, b.y - a.y) : 0;
+    const nx = a.x + (b.x - a.x) * tt;
+    const ny = a.y + (b.y - a.y) * tt;
+    const dx = nx - S.robot.x, dy = ny - S.robot.y;
+    if (Math.hypot(dx, dy) > 1e-5) S.robot.yaw = Math.atan2(dy, dx);
+    S.robot.x = nx;
+    S.robot.y = ny;
+    S.trail.push({ x: nx, y: ny });
+    if (S.trail.length > 220) S.trail.shift();
+    S.revealAcc += dt * S.speed;
+    if (S.revealAcc > 0.12) { S.revealAcc = 0; revealAround(S.robot.x, S.robot.y, 6.8); }
+
+    if (S.exec.i >= pts.length - 1) {
+      S.stats.cycles++;
+      S.exec = null;
+      beginPhase(0);
+    }
+  }
+
+  function finishDone(reason) {
+    S.done = true;
+    S.running = false;
+    log("done", `${reason} · 覆盖率 ${coverage().toFixed(1)}%`);
+    updateUI();
+  }
+
+  function beginPhase(i) {
+    S.phase = i;
+    S.phaseT = 0;
+    const p = PHASES[i];
+    if (p.key === "sample") doSample();
+    else if (p.key === "connect") doConnect();
+    else if (p.key === "gain") doGain();
+    else if (p.key === "select") doSelect();
+    else if (p.key === "execute") {
+      if (S.done) return;
+      beginExecute();
+      if (S.done) return;
+    }
+    updateUI();
+  }
+
+  function advance() {
+    if (S.done) return;
+    S.phaseT = 0;
+    beginPhase((S.phase + 1) % 5);
+  }
+
+  function stepOnce() {
+    if (S.done) return;
+    S.running = false;
+    if (PHASES[S.phase].key === "execute") {
+      if (S.exec) {
+        updateExecute(0.9 / Math.max(0.1, S.speed));
+      }
+    } else {
+      advance();
+    }
+    updatePlayButton();
+  }
+
+  // ---------- layout ----------
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    VIEW.w = r.width;
+    VIEW.h = r.height;
+    canvas.width = Math.max(1, Math.floor(r.width * DPR));
+    canvas.height = Math.max(1, Math.floor(r.height * DPR));
+    canvas.style.width = r.width + "px";
+    canvas.style.height = r.height + "px";
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    applyCamera();
+    drawMini();
+  }
+
+  function applyCamera() {
+    const top = 140, bottom = 78, side = 34;
+    const r = S.viewRect || { x0: 0, y0: 0, x1: WORLD_W, y1: WORLD_H };
+    const rw = Math.max(4, r.x1 - r.x0);
+    const rh = Math.max(3, r.y1 - r.y0);
+    const availW = Math.max(80, VIEW.w - 2 * side);
+    const availH = Math.max(80, VIEW.h - top - bottom);
+    VIEW.scale = Math.min(availW / rw, availH / rh);
+    VIEW.ox = side + (availW - rw * VIEW.scale) / 2 - r.x0 * VIEW.scale;
+    VIEW.oy = top + (availH - rh * VIEW.scale) / 2 - r.y0 * VIEW.scale;
+  }
+
+  function updateCamera() {
+    let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    for (let cy = 0; cy < ROWS; cy++) {
+      for (let cx = 0; cx < COLS; cx++) {
+        const i = cy * COLS + cx;
+        if (S.known[i] === 0) continue;
+        const x = cx * CELL, y = cy * CELL;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (minX > maxX) return;
+    const m = 3.4;
+    minX -= m; minY -= m; maxX += m; maxY += m;
+    const minW = 44, minH = 30;
+    if (maxX - minX < minW) { const c = (minX + maxX) / 2; minX = c - minW / 2; maxX = c + minW / 2; }
+    if (maxY - minY < minH) { const c = (minY + maxY) / 2; minY = c - minH / 2; maxY = c + minH / 2; }
+    minX = Math.max(0, minX); minY = Math.max(0, minY);
+    maxX = Math.min(WORLD_W, maxX); maxY = Math.min(WORLD_H, maxY);
+    if (!S.viewRect) {
+      S.viewRect = { x0: minX, y0: minY, x1: maxX, y1: maxY };
+    } else {
+      S.viewRect.x0 = Math.min(S.viewRect.x0, minX);
+      S.viewRect.y0 = Math.min(S.viewRect.y0, minY);
+      S.viewRect.x1 = Math.max(S.viewRect.x1, maxX);
+      S.viewRect.y1 = Math.max(S.viewRect.y1, maxY);
+    }
+    applyCamera();
+  }
+
+  function drawMini() {
+    miniCtx.clearRect(0, 0, MINI_W, MINI_H);
+    const s = Math.min((MINI_W - 8) / WORLD_W, (MINI_H - 8) / WORLD_H);
+    const ox = (MINI_W - WORLD_W * s) / 2;
+    const oy = (MINI_H - WORLD_H * s) / 2;
+    miniCtx.imageSmoothingEnabled = false;
+    miniCtx.drawImage(mapCanvas, ox, oy, WORLD_W * s, WORLD_H * s);
+    if (S.toggles.outline) {
+      miniCtx.globalAlpha = 0.24;
+      miniCtx.drawImage(ghostMini, ox, oy, WORLD_W * s, WORLD_H * s);
+      miniCtx.globalAlpha = 1;
+    }
+    const x0 = clamp((0 - VIEW.ox) / VIEW.scale, 0, WORLD_W);
+    const x1 = clamp((VIEW.w - VIEW.ox) / VIEW.scale, 0, WORLD_W);
+    const y0 = clamp((0 - VIEW.oy) / VIEW.scale, 0, WORLD_H);
+    const y1 = clamp((VIEW.h - VIEW.oy) / VIEW.scale, 0, WORLD_H);
+    miniCtx.strokeStyle = "rgba(255,180,84,.8)";
+    miniCtx.lineWidth = 1;
+    miniCtx.strokeRect(ox + x0 * s, oy + y0 * s, Math.max(1, (x1 - x0) * s), Math.max(1, (y1 - y0) * s));
+    miniCtx.fillStyle = "#3ce0ff";
+    miniCtx.beginPath();
+    miniCtx.arc(ox + S.robot.x * s, oy + S.robot.y * s, 2, 0, Math.PI * 2);
+    miniCtx.fill();
+  }
+
+  function redrawMap() {
+    const img = mapCtx.createImageData(COLS, ROWS);
+    const data = img.data;
+    const col = (hex) => [
+      parseInt(hex.slice(1, 3), 16),
+      parseInt(hex.slice(3, 5), 16),
+      parseInt(hex.slice(5, 7), 16),
+    ];
+    const cUnknown = col(C.unknown), cFree = col(C.free), cFreeAlt = col(C.freeAlt), cWall = col(C.wall);
+    for (let i = 0; i < S.grid.length; i++) {
+      let c;
+      if (S.known[i] === 0) c = cUnknown;
+      else if (S.grid[i] === WALL) c = cWall;
+      else c = ((i * 2654435761) >>> 28) % 7 === 0 ? cFreeAlt : cFree;
+      const o = i * 4;
+      data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+    }
+    mapCtx.putImageData(img, 0, 0);
+    // 前沿描边：让“已探索 / 未知”的边界一眼可见
+    mapCtx.fillStyle = "#2f6b7c";
+    for (let cy = 0; cy < ROWS; cy++) {
+      for (let cx = 0; cx < COLS; cx++) {
+        const i = cy * COLS + cx;
+        if (S.known[i] === 0 || S.grid[i] === WALL) continue;
+        const edge =
+          (cx === 0 || S.known[i - 1] === 0) ||
+          (cx === COLS - 1 || S.known[i + 1] === 0) ||
+          (cy === 0 || S.known[i - COLS] === 0) ||
+          (cy === ROWS - 1 || S.known[i + COLS] === 0);
+        if (edge) mapCtx.fillRect(cx, cy, 1, 1);
+      }
+    }
+    S.mapDirty = false;
+    updateCamera();
+    drawMini();
+  }
+
+  // ---------- draw ----------
+  function draw(now) {
+    if (!VIEW.w) return;
+    ctx.clearRect(0, 0, VIEW.w, VIEW.h);
+    if (S.mapDirty) redrawMap();
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(mapCanvas, VIEW.ox, VIEW.oy, WORLD_W * VIEW.scale, WORLD_H * VIEW.scale);
+
+    // 场景真值轮廓：只画“还没探索到的墙”，给观众一个空间参照，不参与算法
+    if (S.toggles.outline) {
+      ctx.save();
+      ctx.fillStyle = "rgba(113,137,154,.20)";
+      const s = CELL * VIEW.scale + 0.25;
+      for (let cy = 0; cy < ROWS; cy++) {
+        for (let cx = 0; cx < COLS; cx++) {
+          const i = cy * COLS + cx;
+          if (S.grid[i] !== WALL || S.known[i] === 1) continue;
+          const boundary =
+            (cx > 0 && S.grid[i - 1] === FREE) ||
+            (cx < COLS - 1 && S.grid[i + 1] === FREE) ||
+            (cy > 0 && S.grid[i - COLS] === FREE) ||
+            (cy < ROWS - 1 && S.grid[i + COLS] === FREE);
+          if (!boundary) continue;
+          const p = worldToScreen(cx * CELL, cy * CELL);
+          ctx.fillRect(p.x, p.y, s, s);
+        }
+      }
+      ctx.restore();
+    }
+
+    // grid
+    ctx.save();
+    ctx.strokeStyle = C.grid;
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= WORLD_W; x += 5) {
+      const p = worldToScreen(x, 0);
+      ctx.beginPath(); ctx.moveTo(p.x, VIEW.oy); ctx.lineTo(p.x, VIEW.oy + WORLD_H * VIEW.scale); ctx.stroke();
+    }
+    for (let y = 0; y <= WORLD_H; y += 5) {
+      const p = worldToScreen(0, y);
+      ctx.beginPath(); ctx.moveTo(VIEW.ox, p.y); ctx.lineTo(VIEW.ox + WORLD_W * VIEW.scale, p.y); ctx.stroke();
+    }
+    ctx.restore();
+
+    // gain heat
+    if (S.toggles.heat) {
+      const arr = [...S.nodes].filter(n => (S.gains.get(n.id) || 0) > 0.3).sort((a, b) => b.gain - a.gain).slice(0, 34);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (const n of arr) {
+        const p = worldToScreen(n.x, n.y);
+        const g = S.gains.get(n.id) || 0;
+        const r = clamp(g * 1.5, 5, 34) * (VIEW.scale / 18);
+        const grd = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, Math.max(6, r));
+        grd.addColorStop(0, `rgba(60,224,255,${clamp(g / 55, 0.05, 0.16)})`);
+        grd.addColorStop(1, "rgba(60,224,255,0)");
+        ctx.fillStyle = grd;
+        ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(6, r), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // local window circle
+    if (S.phase === 3 || (S.chosen && (S.selectionMode === "local" || S.selectionMode === "global"))) {
+      const p = worldToScreen(S.robot.x, S.robot.y);
+      ctx.save();
+      ctx.strokeStyle = S.selectionMode === "global" ? "rgba(255,180,84,.35)" : C.local;
+      ctx.setLineDash([4, 5]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, S.params.local * VIEW.scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // edges
+    if (S.toggles.edges) {
+      ctx.save();
+      ctx.lineWidth = 1;
+      for (const e of S.edges) {
+        const a = S.nodes[e.a], b = S.nodes[e.b];
+        if (!a || !b) continue;
+        const pa = worldToScreen(a.x, a.y);
+        const pb = worldToScreen(b.x, b.y);
+        const age = clamp((now - e.born) / 420, 0, 1);
+        ctx.strokeStyle = age < 1 ? C.edgeNew : C.edge;
+        ctx.globalAlpha = age < 1 ? 0.15 + 0.55 * (1 - age) : 1;
+        if (age < 1) {
+          ctx.beginPath();
+          ctx.moveTo(pa.x, pa.y);
+          ctx.lineTo(lerp(pa.x, pb.x, easeOut(age)), lerp(pa.y, pb.y, easeOut(age)));
+          ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // path
+    if (S.path.length && !S.done) {
+      ctx.save();
+      ctx.strokeStyle = C.path;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "rgba(255,180,84,.55)";
+      ctx.shadowBlur = 10;
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = -((now / 40) % 12);
+      ctx.beginPath();
+      ctx.moveTo(...Object.values(worldToScreen(S.robot.x, S.robot.y)));
+      for (const p of S.path) {
+        const q = worldToScreen(p.x, p.y);
+        ctx.lineTo(q.x, q.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // gain rays from chosen
+    if (S.toggles.rays && S.chosen && !S.done) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(60,224,255,.10)";
+      ctx.lineWidth = 1;
+      const p = worldToScreen(S.chosen.x, S.chosen.y);
+      for (let a = 0; a < 44; a++) {
+        const ang = (a / 44) * Math.PI * 2;
+        for (let d = 0.3; d <= S.params.gain; d += 0.3) {
+          const x = S.chosen.x + Math.cos(ang) * d;
+          const y = S.chosen.y + Math.sin(ang) * d;
+          if (!inWorld(x, y) || isWallWorld(x, y)) {
+            const q = worldToScreen(x, y);
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+            break;
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // nodes
+    ctx.save();
+    for (const n of S.nodes) {
+      const p = worldToScreen(n.x, n.y);
+      const age = clamp((now - n.born) / 380, 0, 1);
+      const rr = (n.chosen ? 4.2 : 2.0) * (0.4 + 0.6 * easeOut(age));
+      if (n.chosen) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 9 + Math.sin(now / 260) * 2, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255,180,84,.75)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+      ctx.fillStyle = n.chosen ? C.path : (age < 1 ? C.nodeNew : C.node);
+      if (n.id === S.hover) ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      if (n.local && S.phase === 3) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, rr + 3.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(60,224,255,.45)"; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // robot trail
+    if (S.trail.length > 1) {
+      ctx.save();
+      ctx.lineWidth = 1.4;
+      for (let i = 1; i < S.trail.length; i++) {
+        const a = S.trail[i - 1], b = S.trail[i];
+        const pa = worldToScreen(a.x, a.y), pb = worldToScreen(b.x, b.y);
+        const alpha = (i / S.trail.length) * 0.28;
+        ctx.strokeStyle = `rgba(234,247,255,${alpha})`;
+        ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // sensor + robot
+    const rp = worldToScreen(S.robot.x, S.robot.y);
+    ctx.save();
+    const grd = ctx.createRadialGradient(rp.x, rp.y, 0, rp.x, rp.y, 6.8 * VIEW.scale);
+    grd.addColorStop(0, "rgba(60,224,255,.07)");
+    grd.addColorStop(1, "rgba(60,224,255,0)");
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(rp.x, rp.y, 6.8 * VIEW.scale, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(60,224,255,.18)";
+    ctx.setLineDash([2, 6]);
+    ctx.beginPath(); ctx.arc(rp.x, rp.y, 6.8 * VIEW.scale, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.translate(rp.x, rp.y);
+    ctx.rotate(S.robot.yaw);
+    ctx.shadowColor = "rgba(60,224,255,.9)";
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = C.robot;
+    ctx.beginPath();
+    ctx.moveTo(8, 0); ctx.lineTo(-5, 4.6); ctx.lineTo(-2.4, 0); ctx.lineTo(-5, -4.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // bound label
+    ctx.save();
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.fillStyle = "rgba(90,115,135,.55)";
+    ctx.textAlign = "right";
+    ctx.fillText("2D 俯视示意 · 增益为可见未知面积", VIEW.w - 22, VIEW.h - 16);
+    ctx.restore();
+  }
+
+  // ---------- loop ----------
+  let last = performance.now();
+  let uiAcc = 0;
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (S.running && !S.done) {
+      S.simTime += dt * S.speed;
+      const p = PHASES[S.phase];
+      if (p.key === "execute") {
+        updateExecute(dt);
+      } else {
+        S.phaseT += dt * S.speed;
+        if (S.phaseT >= p.dur) advance();
+      }
+    }
+    draw(now);
+    uiAcc += dt;
+    if (uiAcc > 0.12) { uiAcc = 0; updateStats(); updateClock(); }
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- UI ----------
+  function updateSceneUI() {
+    const list = $("#sceneList");
+    list.innerHTML = "";
+    SCENES.forEach((s, i) => {
+      const b = document.createElement("button");
+      b.className = "scene-btn" + (i === S.sceneId ? " active" : "");
+      b.innerHTML = `<span class="idx">0${i + 1}</span><span><span class="name">${s.name}</span><span class="desc">${s.desc}</span></span>`;
+      b.onclick = () => { buildScene(i); updatePlayButton(); };
+      list.appendChild(b);
+    });
+    $("#sceneCount").textContent = `0${S.sceneId + 1} / 0${SCENES.length}`;
+  }
+
+  function updatePhaseUI() {
+    const p = PHASES[S.phase];
+    $("#phaseKicker").textContent = S.done ? "COMPLETE" : `PHASE ${p.no} / 05`;
+    $("#phaseNo").textContent = S.done ? "✓" : p.no;
+    $("#phaseName").textContent = S.done ? "探索结束" : p.name;
+    let title = p.title, desc = p.desc, callTitle = p.callTitle, callDesc = p.callDesc;
+    if (p.key === "select" && S.selectionMode === "global") {
+      title = "局部失败，退回全局";
+      desc = "局部窗口内所有节点都没有正增益，说明附近已经吃干。此时不再看局部，而是在整张图上找入口，必要时原路返回。";
+      callTitle = "④ 全局回退";
+      callDesc = "局部窗口无正增益，退到整张图找下一个入口";
+    }
+    if (p.key === "select" && S.selectionMode === "local") {
+      desc = "局部窗口内有正增益节点，直接比较 增益/路径代价，取分数最高的那个。只有局部失败才会动用全局图。";
+    }
+    if (p.key === "execute" && S.selectionMode === "global" && S.chosen) {
+      callTitle = "⑤ 执行全局目标";
+      callDesc = `沿图飞回 ${S.chosen.cost.toFixed(1)} m 外的入口；这是局部失败后的全局回退`;
+    }
+    if (S.done) {
+      desc = "图上已经没有正增益节点：已知自由空间全部吃完。对比覆盖率和日志，回看它一共做了多少次局部选择、多少次全局回退。";
+      callTitle = "探索完成";
+      callDesc = `覆盖率 ${coverage().toFixed(1)}% · ${S.stats.cycles} 轮 · 局部 ${S.stats.local} / 全局 ${S.stats.global}`;
+    }
+    $("#phaseDesc").textContent = desc;
+    $("#callTitle").textContent = callTitle;
+    $("#callDesc").textContent = callDesc;
+    $("#callout").classList.toggle("global", !S.done && (p.key === "select" || p.key === "execute") && S.selectionMode === "global");
+    document.querySelectorAll(".phase").forEach((el, i) => {
+      el.classList.toggle("active", i === S.phase && !S.done);
+      el.classList.toggle("done", i < S.phase || S.done);
+    });
+    const pill = $("#statusPill");
+    const globalNow = !S.done && S.selectionMode === "global" && (p.key === "select" || p.key === "execute");
+    pill.classList.toggle("running", S.running && !S.done);
+    pill.classList.toggle("done", S.done);
+    pill.classList.toggle("global", globalNow);
+    $("#statusText").textContent = S.done ? "已完成"
+      : S.running ? (globalNow ? "全局回退" : "运行中")
+      : (S.simTime === 0 ? "待运行" : "已暂停");
+  }
+
+  function updateDecision() {
+    const tag = $("#decTag");
+    const node = $("#decNode");
+    const gain = $("#decGain");
+    const cost = $("#decCost");
+    const score = $("#decScore");
+    const mode = $("#decMode");
+    const pinnedNode = S.pinned >= 0 ? S.nodes[S.pinned] : null;
+    const n = pinnedNode || S.chosen;
+    if (!n) {
+      tag.className = "tag done";
+      tag.textContent = S.done ? "完成" : "等待";
+      node.innerHTML = S.done ? `探索结束<small>没有正增益节点</small>` : `—<small>尚未选择</small>`;
+      gain.textContent = "—"; cost.textContent = "—"; score.textContent = "—";
+      mode.textContent = S.done ? "DONE" : "IDLE";
+      $("#pinHint").textContent = S.done
+        ? "本次探索结束。按 R 重置，或切换左侧场景看另一种空间结构。"
+        : "把鼠标放到节点上看明细；点击可固定到这块面板。";
+      return;
+    }
+    const isPinned = !!pinnedNode;
+    const isLast = !isPinned && (S.done || S.phase < 3);
+    const m = isPinned ? (n.local ? "局部视图" : "全局视图")
+      : isLast ? "上一目标"
+      : (S.selectionMode === "global" ? "全局回退" : "局部");
+    tag.className = "tag " + (isPinned ? "last" : isLast ? "last" : (S.selectionMode === "global" ? "global" : "local"));
+    tag.textContent = m;
+    node.innerHTML = `#${n.id}<small>${isPinned ? "已固定" : isLast ? "上一目标" : "当前目标"}</small>`;
+    const gv = n.gainAtSelect != null ? n.gainAtSelect : (S.gains.get(n.id) || 0);
+    gain.textContent = gv.toFixed(1);
+    cost.textContent = isFinite(n.cost) ? n.cost.toFixed(1) + " m" : "—";
+    score.textContent = isFinite(n.score) ? n.score.toFixed(2) : "—";
+    mode.textContent = isPinned ? "INSPECT" : isLast ? "LAST" : (S.selectionMode === "global" ? "GLOBAL" : "LOCAL");
+    $("#pinHint").innerHTML = isPinned
+      ? "已固定节点。<b>再次点击该节点</b>取消固定，回到当前决策。"
+      : "把鼠标放到节点上看明细；点击可固定到这块面板。";
+  }
+
+  function updateStats() {
+    $("#stCov").innerHTML = `${coverage().toFixed(0)}<small>%</small>`;
+    $("#stNodes").textContent = S.nodes.length;
+    $("#stEdges").textContent = S.edges.length;
+    $("#stPath").innerHTML = `${S.stats.pathLen.toFixed(0)}<small>m</small>`;
+    $("#stCycles").textContent = S.stats.cycles;
+    $("#stLG").textContent = `${S.stats.local}/${S.stats.global}`;
+  }
+
+  function updateClock() {
+    $("#clock").textContent = `t + ${S.simTime.toFixed(1)}s`;
+  }
+
+  function updatePlayButton() {
+    const b = $("#playBtn");
+    b.textContent = S.running ? "暂停" : (S.done ? "已完成" : "播放");
+    b.classList.toggle("primary", !S.running);
+    b.disabled = S.done;
+  }
+
+  function updateUI() {
+    updatePhaseUI();
+    updateDecision();
+    updateStats();
+    updatePlayButton();
+  }
+
+  function log(kind, msg) {
+    S.log.unshift({ kind, msg, t: S.simTime });
+    if (S.log.length > 36) S.log.pop();
+    if (S.log.length <= 2) renderLog();
+  }
+
+  function renderLog() {
+    const el = $("#logList");
+    el.innerHTML = "";
+    for (const r of S.log) {
+      const row = document.createElement("div");
+      row.className = "log-row";
+      const label = { sample: "SAMPLE", connect: "EDGE", gain: "GAIN", local: "LOCAL", global: "GLOBAL", exec: "EXEC", done: "DONE" }[r.kind] || r.kind.toUpperCase();
+      row.innerHTML = `<span class="t">t+${r.t.toFixed(1)}s</span><span class="tg ${r.kind}">${label}</span><span class="msg">${r.msg}</span>`;
+      el.appendChild(row);
+    }
+  }
+
+  // render log on every phase change (not per frame)
+  const _updateUI = updateUI;
+  updateUI = function () {
+    _updateUI();
+    renderLog();
+  };
+
+  function buildPhaseBar() {
+    const bar = $("#phasebar");
+    bar.innerHTML = "";
+    PHASES.forEach((p, i) => {
+      const d = document.createElement("div");
+      d.className = "phase" + (i === 0 ? " active" : "");
+      d.innerHTML = `<span class="no">${p.no}</span><span class="nm">${p.name}</span>`;
+      bar.appendChild(d);
+    });
+  }
+
+  // hover / click
+  function nearestNode(x, y) {
+    let best = -1, bd = Infinity;
+    for (const n of S.nodes) {
+      const d = (n.x - x) * (n.x - x) + (n.y - y) * (n.y - y);
+      if (d < bd) { bd = d; best = n.id; }
+    }
+    return best;
+  }
+
+  function nearestNodeScreen(sx, sy, maxPx = 13) {
+    let best = -1, bestD = maxPx;
+    for (const n of S.nodes) {
+      const p = worldToScreen(n.x, n.y);
+      const d = Math.hypot(p.x - sx, p.y - sy);
+      if (d < bestD) { bestD = d; best = n.id; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener("mousemove", (e) => {
+    const r = canvas.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const id = nearestNodeScreen(sx, sy);
+    S.hover = id;
+    if (id < 0) { tooltip.classList.remove("show"); return; }
+    const n = S.nodes[id];
+    const g = n.gainAtSelect != null ? n.gainAtSelect : (S.gains.get(id) || 0);
+    const cost = isFinite(n.cost) ? n.cost.toFixed(1) + " m" : "—";
+    const score = isFinite(n.score) ? n.score.toFixed(2) : "—";
+    const tag = n.chosen ? (S.selectionMode === "global" ? "全局目标" : "局部目标") : (n.local ? "局部候选" : "图节点");
+    tooltip.innerHTML = `
+      <div class="tt-top"><span class="tt-id">#${id}</span><span class="tt-tag ${S.selectionMode === "global" && n.chosen ? "global" : ""}">${tag}</span></div>
+      <div class="tt-row"><span>增益</span><b>${g.toFixed(1)}</b></div>
+      <div class="tt-row"><span>路径代价</span><b>${cost}</b></div>
+      <div class="tt-row"><span>得分</span><b>${score}</b></div>`;
+    tooltip.style.left = (sx + 14) + "px";
+    tooltip.style.top = (sy + 14) + "px";
+    tooltip.classList.add("show");
+  });
+  canvas.addEventListener("mouseleave", () => {
+    S.hover = -1;
+    tooltip.classList.remove("show");
+  });
+  canvas.addEventListener("click", (e) => {
+    const r = canvas.getBoundingClientRect();
+    const id = nearestNodeScreen(e.clientX - r.left, e.clientY - r.top);
+    if (id < 0) return;
+    S.pinned = S.pinned === id ? -1 : id;
+    updateDecision();
+  });
+
+  // controls
+  $("#playBtn").onclick = () => {
+    if (S.done) return;
+    S.running = !S.running;
+    updateUI();
+  };
+  $("#stepBtn").onclick = () => stepOnce();
+  $("#resetBtn").onclick = () => { buildScene(S.sceneId); };
+  document.querySelectorAll("#speedGroup button").forEach(b => {
+    b.onclick = () => {
+      S.speed = parseFloat(b.dataset.speed);
+      document.querySelectorAll("#speedGroup button").forEach(x => x.classList.toggle("active", x === b));
+    };
+  });
+  $("#localRange").oninput = (e) => {
+    S.params.local = parseFloat(e.target.value);
+    $("#localVal").textContent = S.params.local.toFixed(1) + " m";
+  };
+  $("#gainRange").oninput = (e) => {
+    S.params.gain = parseFloat(e.target.value);
+    $("#gainVal").textContent = S.params.gain.toFixed(1) + " m";
+  };
+  $("#kRange").oninput = (e) => {
+    S.params.k = parseInt(e.target.value, 10);
+    $("#kVal").textContent = S.params.k;
+  };
+  document.querySelectorAll(".toggle").forEach(t => {
+    t.onclick = () => {
+      const k = t.dataset.toggle;
+      S.toggles[k] = !S.toggles[k];
+      t.classList.toggle("on", S.toggles[k]);
+    };
+  });
+  $("#clearLog").onclick = () => { S.log = []; renderLog(); };
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") { e.preventDefault(); $("#playBtn").click(); }
+    else if (e.code === "ArrowRight") { e.preventDefault(); stepOnce(); }
+    else if (e.key === "r" || e.key === "R") { buildScene(S.sceneId); }
+    else if (["1", "2", "3", "4"].includes(e.key)) {
+      const i = parseInt(e.key, 10) - 1;
+      if (i < SCENES.length) buildScene(i);
+    }
+  });
+
+  // init
+  buildPhaseBar();
+  resize();
+  new ResizeObserver(resize).observe(stage);
+  buildScene(0);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

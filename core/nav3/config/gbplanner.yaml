@@ -1,0 +1,150 @@
+# GBPlanner 1.0（官方原生版）参数，命名与官方 gbplanner_config.yaml 完全一致。
+# 传感器与机体尺寸按当前 x500 + Mid-360 配置。
+gbplanner:
+  RobotParams:
+    # 机型：kAerialRobot / kLeggedRobot
+    type:               kAerialRobot
+    # 机体包围盒尺寸 (x, y, z)，单位 m
+    size:               [0.7, 0.7, 0.7]
+    # 最小 / 正常安全扩展量；实际碰撞盒 = size + 扩展，具体取决于 bound_mode
+    size_extension_min: [0.1, 0.1, 0.1]
+    size_extension:     [0.2, 0.2, 0.2]
+    # 机体坐标系原点到几何中心的偏移
+    center_offset:      [0.0, 0.0, 0.0]
+    # 仅 kRelaxedBound 使用：在 size_extension_min 与 size_extension 之间插值
+    relax_ratio:        0.5
+    # 碰撞盒尺寸模式（外层每次规划按 kExtendedBound -> 更小 依次尝试）：
+    #   kExtendedBound = size + size_extension                  （最保守）
+    #   kRelaxedBound  = size + relax_ratio*min + (1-relax_ratio)*ext
+    #   kMinBound      = size + size_extension_min
+    #   kExactBound    = size
+    #   kNoBound       = 0
+    bound_mode:         kExtendedBound
+    # 候选路径段周围的净空包络 (m)：沿边方向 +x，横向 ±y，竖向 ±z
+    safety_extension:   [1.0, 1.0, 0.5]
+
+  SensorParams:
+    sensor_list: ["Mid360"]
+    Mid360:
+      type:           kLidar
+      max_range:      15.0
+      center_offset:  [0.0, 0.0, 0.0]
+      rotations:      [0.0, 0.0, 0.0]
+      fov:            [6.2831853, 1.0297443]      # 360° x 59°
+      resolution:     [0.1745329, 0.1745329]      # 10° x 10°
+      frontier_percentage_threshold: 0.1
+
+  BoundedSpaceParams:
+    Global:
+      type:           kCuboid
+      min_val:        [-300.0, -300.0, -100.0]
+      max_val:        [300.0, 300.0, 100.0]
+    Local:
+      type:           kCuboid
+      min_val:        [-12.0, -12.0, -1.0]
+      max_val:        [12.0, 12.0, 1.0]
+      min_extension:  [-15.0, -15.0, -3.0]
+      max_extension:  [15.0, 15.0, 3.0]
+    LocalSearch:
+      type:           kCuboid
+      min_val:        [-50.0, -50.0, -1.0]
+      max_val:        [50.0, 50.0, 1.0]
+    LocalVerticalExp:
+      type:           kCuboid
+      min_val:        [-12.0, -12.0, -15.0]
+      max_val:        [12.0, 12.0, 15.0]
+
+  RandomSamplerParams:
+    SamplerForExploration:
+      X:
+        pdf_type:       kUniform
+        sample_mode:    kLocal
+      Y:
+        pdf_type:       kUniform
+        sample_mode:    kLocal
+      Z:
+        pdf_type:       kUniform
+        sample_mode:    kLocal
+      Heading:
+        pdf_type:       kUniform
+        sample_mode:    kManual
+        min_val:        -3.1415927
+        max_val:        3.1415927
+    SamplerForSearching:
+      X:
+        pdf_type:       kUniform
+        sample_mode:    kLocal
+      Y:
+        pdf_type:       kUniform
+        sample_mode:    kLocal
+      Z:
+        pdf_type:       kUniform
+        sample_mode:    kLocal
+      Heading:
+        pdf_type:       kUniform
+        sample_mode:    kManual
+        min_val:        -3.1415927
+        max_val:        3.1415927
+
+  PlanningParams:
+    type:             kBasicExploration
+    rr_mode:          kGraph
+    exp_sensor_list:  ["Mid360"]
+    yaw_tangent_correction: true
+    edge_length_min:  0.2
+    edge_length_max:  5.0
+    edge_overshoot:   0.0
+    num_vertices_max: 400
+    num_edges_max:    3000
+    num_loops_cutoff: 1000
+    num_loops_max:    10000
+    nearest_range:    3.0
+    nearest_range_min: 0.35
+    nearest_range_max: 5.0
+    use_current_state: true
+    use_ray_model_for_volumetric_gain: true
+    path_length_penalty: 0.02
+    path_direction_penalty: 0.01
+    exp_gain_voxel_size: 0.8
+    occupied_voxel_gain: 0.0
+    free_voxel_gain:  2.0
+    unknown_voxel_gain: 50.0
+    traverse_length_max: 7.0
+    traverse_time_max: 40.0
+    augment_free_voxels_time: 1
+    free_frustum_before_planning: false
+    auto_homing_enable: false
+    homing_backward: true
+    geofence_checking_enable: false
+    path_safety_enhance_enable: false
+    freespace_cloud_enable: false
+    global_frame_id: camera_init
+
+  RobotDynamics:
+    v_max:          1.0
+    v_homing_max:   1.0
+    yaw_rate_max:   0.75
+
+# 官方 planner_control_interface / pci_mav 参数（命名与官方 yaml 一致）。
+planner_control_interface:
+  run_mode: kSim
+  trigger_mode: kAuto            # 官方默认 kManual，自动探索等价于启动时调用 automatic_planning
+  init_motion_enable: true
+  # 模拟官方操作员手动触发 "Run Global"：局部停滞多久后请求全局前沿
+  auto_global_enable: true
+  auto_global_stall_time: 10.0   # 连续多少秒没有进入新的 2 m 栅格
+  auto_global_cooldown: 20.0     # 两次全局请求之间的最短间隔
+  auto_global_min_new_cells: 10   # 最近 60 s 新增覆盖格数低于该值也算停滞
+  planner_trigger_lead_time: 1.5
+  smooth_heading_enable: true
+  init_motion:
+    z_takeoff: 2.0
+    z_drop: 0.5
+    x_forward: 0.0    # 隧道内沿世界 x 前进会撞侧壁，置 0
+  world_frame_id: camera_init
+  RobotDynamics:
+    v_max: 0.8
+    v_init_max: 0.5
+    v_homing_max: 1.5
+    yaw_rate_max: 0.1
+    dt: 0.05

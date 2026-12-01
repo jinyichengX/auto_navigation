@@ -23,6 +23,7 @@ ros2 topic pub --once /goal_pose geometry_msgs/PoseStamped \
 "{header: {frame_id: 'camera_init'}, pose: {position: {x: 0.0, y: 5.0, z: 0.0}, orientation: {w: 1.0}}}"
 
 3D地图探索(source install/setup.bash)
+PX4_GZ_NO_FOLLOW=1 PX4_GZ_WORLD=urban_starting_area_with_pedestrians PX4_GZ_MODEL_POSE="-40.877358,64.956595,1.5" make px4_sitl gz_x500_livox_mid360
 PX4_GZ_NO_FOLLOW=1 PX4_GZ_WORLD=urban_starting_area_with_pedestrians PX4_GZ_MODEL_POSE="24.0,124.956595,-4.4" make px4_sitl gz_x500_livox_mid360
 MicroXRCEAgent udp4 -p 8888
 ros2 run nav3 fastlio2_input_bridge
@@ -31,6 +32,7 @@ ros2 run nav3 fastlio_odom_bridge --ros-args -p use_sim_time:=true
 ros2 run nav3 offboard_control --ros-args -p use_sim_time:=true
 ros2 launch px4_control octomap_mapping.launch.py use_sim_time:=true
 ros2 run nav3 nbvplanner_explorer --ros-args -p use_sim_time:=true
+ros2 run nav3 gbplanner_explorer --ros-args -p use_sim_time:=true
 
 最后测试用
 ros2 topic pub --once /target_pose geometry_msgs/msg/PoseStamped "{header: {frame_id: 'camera_init'}, pose: {position: {x: 0.0, y: 0.0, z: 1.0}, orientation: {w: 1.0}}}"
